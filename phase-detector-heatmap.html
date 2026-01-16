@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phase Detector Heat Map - US & International</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background-color: #131722;
+      color: #d1d4dc;
+      min-height: 100vh;
+    }
+
+    .header {
+      background: #1e222d;
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      border-bottom: 1px solid #2a2e39;
+    }
+
+    .header h1 { font-size: 1.3rem; font-weight: 600; color: #fff; }
+    .header-subtitle { font-size: 0.8rem; color: #787b86; margin-left: 10px; }
+
+    .header-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    .header select, .header button {
+      background: #2a2e39; color: #d1d4dc; border: 1px solid #363a45;
+      padding: 6px 10px; border-radius: 4px; font-size: 0.85rem; cursor: pointer;
+    }
+    .header select:hover, .header button:hover { background: #363a45; }
+    .header button.refresh { background: #2962ff; border-color: #2962ff; color: #fff; }
+    .header button.refresh:hover { background: #1e4bd8; }
+
+    .status { font-size: 0.75rem; color: #787b86; }
+
+    .phase-summary {
+      background: #1e222d;
+      padding: 10px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 15px;
+      border-bottom: 1px solid #2a2e39;
+    }
+
+    .phase-box {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 15px; border-radius: 6px; background: #2a2e39;
+    }
+    .phase-box.active { border: 2px solid; }
+    .phase-box .emoji { font-size: 1.2rem; }
+    .phase-box .label { font-size: 0.85rem; font-weight: 600; }
+    .phase-box .count { font-size: 0.75rem; color: #787b86; }
+
+    .us-phase-indicator { display: flex; align-items: center; gap: 10px; }
+    .us-phase-indicator .phase-label { font-size: 0.9rem; font-weight: 600; }
+    .us-phase-indicator .confidence {
+      font-size: 0.8rem; padding: 3px 8px; border-radius: 4px; background: #2a2e39;
+    }
+
+    .main-container {
+      display: flex; flex-direction: column;
+      height: calc(100vh - 140px); padding: 10px 30px;
+    }
+
+    #treemap { flex: 1; padding: 8px; overflow: hidden; background: #131722; }
+
+    .cell { cursor: pointer; transition: opacity 0.15s; }
+    .cell:hover { opacity: 0.8; }
+    .cell rect { stroke: #1e222d; stroke-width: 1.5px; }
+
+    .tooltip {
+      position: fixed; background: #1e222d; border: 1px solid #363a45;
+      border-radius: 8px; padding: 12px 16px; font-size: 0.85rem;
+      pointer-events: none; z-index: 1000;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.5); max-width: 350px;
+    }
+    .tooltip-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #363a45;
+    }
+    .tooltip-ticker { font-size: 1.1rem; font-weight: 700; color: #fff; }
+    .tooltip-change { font-size: 1rem; font-weight: 600; }
+    .tooltip-name { color: #787b86; margin-bottom: 8px; font-size: 0.8rem; }
+    .tooltip-phase {
+      padding: 4px 10px; border-radius: 4px; font-size: 0.75rem;
+      margin-bottom: 8px; display: inline-block; font-weight: 600;
+    }
+    .tooltip-row { display: flex; justify-content: space-between; margin: 4px 0; }
+    .tooltip-label { color: #787b86; }
+    .tooltip-value { color: #d1d4dc; font-weight: 500; }
+    .tooltip-allocation { margin-top: 10px; padding-top: 10px; border-top: 1px solid #363a45; }
+    .tooltip-allocation-label { font-size: 0.75rem; color: #787b86; margin-bottom: 4px; }
+    .tooltip-perf-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      margin-top: 10px; padding-top: 10px; border-top: 1px solid #363a45;
+    }
+    .tooltip-perf-item { text-align: center; padding: 4px; border-radius: 4px; background: #2a2e39; }
+    .tooltip-perf-label { font-size: 0.65rem; color: #787b86; margin-bottom: 2px; }
+    .tooltip-perf-value { font-size: 0.8rem; font-weight: 600; }
+
+    .legend {
+      background: #1e222d; padding: 8px 20px;
+      display: flex; justify-content: center; align-items: center;
+      gap: 20px; border-top: 1px solid #2a2e39; flex-wrap: wrap;
+    }
+    .legend-phase { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; }
+    .legend-phase-color { width: 16px; height: 16px; border-radius: 3px; }
+
+    .loading {
+      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(19, 23, 34, 0.95);
+      display: flex; justify-content: center; align-items: center; z-index: 2000;
+    }
+    .loading-content { text-align: center; }
+    .spinner {
+      width: 50px; height: 50px; border: 4px solid #2a2e39;
+      border-top-color: #2962ff; border-radius: 50%;
+      animation: spin 1s linear infinite; margin: 0 auto 15px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+
+    @media (max-width: 768px) {
+      .header { padding: 8px 12px; }
+      .header h1 { font-size: 1rem; }
+      .header select, .header button { padding: 5px 8px; font-size: 0.75rem; }
+      .phase-summary { padding: 8px 12px; }
+      .phase-box { padding: 5px 10px; }
+      .main-container { padding: 5px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="loading" id="loading">
+    <div class="loading-content">
+      <div class="spinner"></div>
+      <div>Detecting economic phases...</div>
+    </div>
+  </div>
+
+  <header class="header">
+    <div>
+      <h1>🔄 Best of US Investors Phase Detector</h1>
+      <span class="header-subtitle">US Sectors + International Markets</span>
+    </div>
+    <div class="header-controls">
+      <select id="colorMode">
+        <option value="phase">Color: By Phase</option>
+        <option value="daily">Color: Daily %</option>
+        <option value="momentum">Color: Momentum</option>
+      </select>
+      <select id="sizeBy">
+        <option value="balanced">Size: Balanced</option>
+        <option value="allocation">Size: By Allocation</option>
+        <option value="equal">Size: Equal</option>
+      </select>
+      <button class="refresh" onclick="refreshData()">🔄 Refresh</button>
+      <span class="status" id="status">Loading...</span>
+    </div>
+  </header>
+
+  <div class="phase-summary" id="phaseSummary">
+    <div class="us-phase-indicator">
+      <span>🇺🇸 US Phase:</span>
+      <span class="phase-label" id="usPhaseLabel">Detecting...</span>
+      <span class="confidence" id="usPhaseConfidence">--</span>
+    </div>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+      <div class="phase-box" id="phase1Box" style="border-color: #27AE60;"><span class="emoji">🟢</span><span class="label">Early Cycle</span><span class="count" id="phase1Count">0</span></div>
+      <div class="phase-box" id="phase2Box" style="border-color: #F39C12;"><span class="emoji">🟡</span><span class="label">Mid/Late</span><span class="count" id="phase2Count">0</span></div>
+      <div class="phase-box" id="phase3Box" style="border-color: #E74C3C;"><span class="emoji">🔴</span><span class="label">Stagflation</span><span class="count" id="phase3Count">0</span></div>
+      <div class="phase-box" id="phase4Box" style="border-color: #3498DB;"><span class="emoji">🔵</span><span class="label">Recession</span><span class="count" id="phase4Count">0</span></div>
+    </div>
+  </div>
+
+  <div class="main-container"><div id="treemap"></div></div>
+
+  <div class="legend" id="legend">
+    <div class="legend-phase"><div class="legend-phase-color" style="background: #27AE60;"></div><span>🟢 Early Cycle (Overweight)</span></div>
+    <div class="legend-phase"><div class="legend-phase-color" style="background: #F39C12;"></div><span>🟡 Mid/Late Cycle (Neutral)</span></div>
+    <div class="legend-phase"><div class="legend-phase-color" style="background: #E74C3C;"></div><span>🔴 Stagflation (Underweight)</span></div>
+    <div class="legend-phase"><div class="legend-phase-color" style="background: #3498DB;"></div><span>🔵 Recession (Defensive)</span></div>
+  </div>
+
+  <div class="tooltip hidden" id="tooltip"></div>
+
+  <script>
+    const API_KEY = 'e0enTj1fVE1n8IVYZaFKj6P5nfIHYNMM';
+    
+    const PHASES = {
+      1: { name: 'Early Cycle', emoji: '🟢', color: '#27AE60', bgColor: '#D5F5E3' },
+      2: { name: 'Mid/Late Cycle', emoji: '🟡', color: '#F39C12', bgColor: '#FEF9E7' },
+      3: { name: 'Stagflation', emoji: '🔴', color: '#E74C3C', bgColor: '#FADBD8' },
+      4: { name: 'Recession', emoji: '🔵', color: '#3498DB', bgColor: '#D6EAF8' }
+    };
+
+    const THRESHOLDS = { MOMENTUM_VERY_STRONG: 15, MOMENTUM_STRONG: 8, MOMENTUM_MODERATE: 3, MOMENTUM_WEAK: -5, MOMENTUM_VERY_WEAK: -12 };
+
+    const US_SECTORS = {
+      "📊 Market Indexes": { etfs: [
+        { symbol: "SPY", name: "S&P 500", allocations: { 1: 8, 2: 8, 3: 5, 4: 5 } },
+        { symbol: "QQQ", name: "Nasdaq 100", allocations: { 1: 10, 2: 8, 3: 3, 4: 2 } },
+        { symbol: "IWM", name: "Russell 2000", allocations: { 1: 8, 2: 5, 3: 2, 4: 0 } },
+        { symbol: "DIA", name: "Dow Jones", allocations: { 1: 5, 2: 5, 3: 5, 4: 5 } }
+      ], sectorColor: "#1565C0" },
+      "💻 Technology": { etfs: [
+        { symbol: "XLK", name: "Technology Select", allocations: { 1: 12, 2: 12, 3: 5, 4: 3 } },
+        { symbol: "SMH", name: "Semiconductors", allocations: { 1: 8, 2: 6, 3: 2, 4: 0 } },
+        { symbol: "IGV", name: "Software", allocations: { 1: 6, 2: 5, 3: 2, 4: 0 } }
+      ], sectorColor: "#00897B" },
+      "🏦 Financials": { etfs: [
+        { symbol: "XLF", name: "Financial Select", allocations: { 1: 12, 2: 8, 3: 4, 4: 2 } },
+        { symbol: "KRE", name: "Regional Banks", allocations: { 1: 6, 2: 4, 3: 2, 4: 0 } },
+        { symbol: "KBE", name: "Banks", allocations: { 1: 5, 2: 3, 3: 2, 4: 0 } }
+      ], sectorColor: "#5E35B1" },
+      "💊 Health Care": { etfs: [
+        { symbol: "XLV", name: "Health Care Select", allocations: { 1: 6, 2: 8, 3: 12, 4: 10 } },
+        { symbol: "XBI", name: "Biotech", allocations: { 1: 5, 2: 4, 3: 3, 4: 2 } },
+        { symbol: "IHI", name: "Medical Devices", allocations: { 1: 4, 2: 4, 3: 4, 4: 4 } }
+      ], sectorColor: "#D81B60" },
+      "🛒 Consumer Disc.": { etfs: [
+        { symbol: "XLY", name: "Consumer Discretionary", allocations: { 1: 12, 2: 8, 3: 3, 4: 0 } },
+        { symbol: "XRT", name: "Retail", allocations: { 1: 5, 2: 3, 3: 1, 4: 0 } },
+        { symbol: "XHB", name: "Homebuilders", allocations: { 1: 6, 2: 4, 3: 2, 4: 0 } }
+      ], sectorColor: "#FB8C00" },
+      "🛍️ Consumer Staples": { etfs: [
+        { symbol: "XLP", name: "Consumer Staples", allocations: { 1: 4, 2: 6, 3: 12, 4: 10 } },
+        { symbol: "PBJ", name: "Food & Beverage", allocations: { 1: 2, 2: 3, 3: 5, 4: 5 } }
+      ], sectorColor: "#8D6E63" },
+      "🏭 Industrials": { etfs: [
+        { symbol: "XLI", name: "Industrial Select", allocations: { 1: 10, 2: 10, 3: 5, 4: 2 } },
+        { symbol: "ITA", name: "Aerospace & Defense", allocations: { 1: 5, 2: 6, 3: 5, 4: 4 } },
+        { symbol: "PAVE", name: "Infrastructure", allocations: { 1: 6, 2: 5, 3: 3, 4: 2 } }
+      ], sectorColor: "#546E7A" },
+      "⚡ Energy": { etfs: [
+        { symbol: "XLE", name: "Energy Select", allocations: { 1: 6, 2: 12, 3: 15, 4: 5 } },
+        { symbol: "XOP", name: "Oil & Gas E&P", allocations: { 1: 4, 2: 6, 3: 8, 4: 3 } },
+        { symbol: "OIH", name: "Oil Services", allocations: { 1: 3, 2: 5, 3: 6, 4: 2 } }
+      ], sectorColor: "#E53935" },
+      "🔧 Materials": { etfs: [
+        { symbol: "XLB", name: "Materials Select", allocations: { 1: 6, 2: 6, 3: 5, 4: 2 } },
+        { symbol: "GDX", name: "Gold Miners", allocations: { 1: 3, 2: 4, 3: 8, 4: 8 } },
+        { symbol: "XME", name: "Metals & Mining", allocations: { 1: 4, 2: 5, 3: 6, 4: 2 } }
+      ], sectorColor: "#7CB342" },
+      "💡 Utilities": { etfs: [
+        { symbol: "XLU", name: "Utilities Select", allocations: { 1: 3, 2: 5, 3: 8, 4: 8 } }
+      ], sectorColor: "#FDD835" },
+      "🏠 Real Estate": { etfs: [
+        { symbol: "XLRE", name: "Real Estate Select", allocations: { 1: 5, 2: 5, 3: 3, 4: 2 } },
+        { symbol: "VNQ", name: "Vanguard REIT", allocations: { 1: 4, 2: 4, 3: 2, 4: 2 } }
+      ], sectorColor: "#6D4C41" },
+      "🛡️ Defensive": { etfs: [
+        { symbol: "GLD", name: "Gold", allocations: { 1: 3, 2: 5, 3: 10, 4: 10 } },
+        { symbol: "TLT", name: "Long-Term Treasuries", allocations: { 1: 2, 2: 3, 3: 5, 4: 20 } }
+      ], sectorColor: "#455A64" }
+    };
+
+    const INTERNATIONAL = {
+      "🌐 Developed Intl": { etfs: [
+        { symbol: "EFA", name: "EAFE", country: "Developed", flag: null, allocations: { 1: 10, 2: 8, 3: 4, 4: 4 } },
+        { symbol: "VGK", name: "Europe", country: "Eurozone", flag: "eu", allocations: { 1: 6, 2: 5, 3: 3, 4: 2 } }
+      ], sectorColor: "#00838F" },
+      "🇪🇺 Europe": { etfs: [
+        { symbol: "EWG", name: "Germany", country: "Germany", flag: "de", allocations: { 1: 5, 2: 5, 3: 3, 4: 2 } },
+        { symbol: "EWU", name: "United Kingdom", country: "UK", flag: "gb", allocations: { 1: 4, 2: 4, 3: 3, 4: 3 } },
+        { symbol: "EWL", name: "Switzerland", country: "Switzerland", flag: "ch", allocations: { 1: 3, 2: 4, 3: 5, 4: 6 } },
+        { symbol: "EWQ", name: "France", country: "France", flag: "fr", allocations: { 1: 3, 2: 3, 3: 2, 4: 2 } },
+        { symbol: "EWI", name: "Italy", country: "Italy", flag: "it", allocations: { 1: 3, 2: 2, 3: 2, 4: 1 } },
+        { symbol: "EWN", name: "Netherlands", country: "Netherlands", flag: "nl", allocations: { 1: 3, 2: 3, 3: 2, 4: 2 } }
+      ], sectorColor: "#1565C0" },
+      "🌏 Asia Pacific": { etfs: [
+        { symbol: "EWJ", name: "Japan", country: "Japan", flag: "jp", allocations: { 1: 5, 2: 7, 3: 4, 4: 5 } },
+        { symbol: "EWY", name: "South Korea", country: "South Korea", flag: "kr", allocations: { 1: 5, 2: 4, 3: 2, 4: 1 } },
+        { symbol: "EWT", name: "Taiwan", country: "Taiwan", flag: "tw", allocations: { 1: 5, 2: 4, 3: 2, 4: 1 } },
+        { symbol: "EWA", name: "Australia", country: "Australia", flag: "au", allocations: { 1: 4, 2: 4, 3: 4, 4: 3 } },
+        { symbol: "EWS", name: "Singapore", country: "Singapore", flag: "sg", allocations: { 1: 3, 2: 3, 3: 2, 4: 2 } },
+        { symbol: "ENZL", name: "New Zealand", country: "New Zealand", flag: "nz", allocations: { 1: 2, 2: 2, 3: 2, 4: 2 } }
+      ], sectorColor: "#E65100" },
+      "🇨🇳 China & India": { etfs: [
+        { symbol: "FXI", name: "China Large-Cap", country: "China", flag: "cn", allocations: { 1: 6, 2: 4, 3: 2, 4: 1 } },
+        { symbol: "MCHI", name: "China", country: "China", flag: "cn", allocations: { 1: 5, 2: 4, 3: 2, 4: 1 } },
+        { symbol: "INDA", name: "India", country: "India", flag: "in", allocations: { 1: 5, 2: 4, 3: 3, 4: 2 } }
+      ], sectorColor: "#D32F2F" },
+      "🌎 Americas": { etfs: [
+        { symbol: "EWC", name: "Canada", country: "Canada", flag: "ca", allocations: { 1: 4, 2: 5, 3: 6, 4: 3 } },
+        { symbol: "EWW", name: "Mexico", country: "Mexico", flag: "mx", allocations: { 1: 4, 2: 3, 3: 3, 4: 1 } },
+        { symbol: "EWZ", name: "Brazil", country: "Brazil", flag: "br", allocations: { 1: 5, 2: 4, 3: 6, 4: 2 } }
+      ], sectorColor: "#2E7D32" },
+      "🌍 Emerging Mkts": { etfs: [
+        { symbol: "EEM", name: "Emerging Markets", country: "EM Broad", flag: null, allocations: { 1: 10, 2: 6, 3: 3, 4: 1 } },
+        { symbol: "IEMG", name: "EM Core", country: "EM Broad", flag: null, allocations: { 1: 8, 2: 5, 3: 3, 4: 1 } }
+      ], sectorColor: "#7B1FA2" },
+      "🏛️ Middle East & Africa": { etfs: [
+        { symbol: "EIS", name: "Israel", country: "Israel", flag: "il", allocations: { 1: 3, 2: 3, 3: 3, 4: 2 } },
+        { symbol: "KSA", name: "Saudi Arabia", country: "Saudi Arabia", flag: "sa", allocations: { 1: 3, 2: 4, 3: 5, 4: 2 } },
+        { symbol: "TUR", name: "Turkey", country: "Turkey", flag: "tr", allocations: { 1: 3, 2: 2, 3: 2, 4: 1 } },
+        { symbol: "EZA", name: "South Africa", country: "South Africa", flag: "za", allocations: { 1: 3, 2: 2, 3: 2, 4: 1 } }
+      ], sectorColor: "#FF6F00" }
+    };
+
+    function getAllTickers() {
+      const tickers = [];
+      Object.values(US_SECTORS).forEach(s => s.etfs.forEach(e => tickers.push(e.symbol)));
+      Object.values(INTERNATIONAL).forEach(r => r.etfs.forEach(e => tickers.push(e.symbol)));
+      tickers.push('VIXY');
+      return [...new Set(tickers)];
+    }
+
+    const ALL_TICKERS = getAllTickers();
+    let stockData = [], priceChangeData = {}, detectedPhases = {};
+    let globalUSPhase = 2, globalUSConfidence = 50;
+    let colorMode = 'phase', sizeBy = 'balanced';
+
+    const DAILY_COLORS = [
+      { threshold: -3, color: '#B71C1C' }, { threshold: -2, color: '#D32F2F' },
+      { threshold: -1, color: '#E53935' }, { threshold: -0.5, color: '#EF5350' },
+      { threshold: 0.5, color: '#37474F' }, { threshold: 1, color: '#4DB6AC' },
+      { threshold: 2, color: '#26A69A' }, { threshold: 3, color: '#00E676' },
+      { threshold: Infinity, color: '#00C853' }
+    ];
+
+    async function fetchStockData() {
+      const batchSize = 50, allData = [];
+      for (let i = 0; i < ALL_TICKERS.length; i += batchSize) {
+        const batch = ALL_TICKERS.slice(i, i + batchSize);
+        try {
+          const response = await fetch(`https://financialmodelingprep.com/api/v3/quote/${batch.join(',')}?apikey=${API_KEY}`);
+          const data = await response.json();
+          if (Array.isArray(data)) allData.push(...data);
+        } catch (e) { console.error('Error:', e); }
+        if (i + batchSize < ALL_TICKERS.length) await new Promise(r => setTimeout(r, 300));
+      }
+      return allData;
+    }
+
+    async function fetchPriceChangeData() {
+      const batchSize = 50, allData = {};
+      for (let i = 0; i < ALL_TICKERS.length; i += batchSize) {
+        const batch = ALL_TICKERS.slice(i, i + batchSize);
+        try {
+          const response = await fetch(`https://financialmodelingprep.com/api/v3/stock-price-change/${batch.join(',')}?apikey=${API_KEY}`);
+          const data = await response.json();
+          if (Array.isArray(data)) data.forEach(item => { allData[item.symbol] = item; });
+        } catch (e) { console.error('Error:', e); }
+        if (i + batchSize < ALL_TICKERS.length) await new Promise(r => setTimeout(r, 300));
+      }
+      return allData;
+    }
+
+    function detectUSPhase() {
+      const spyChange = priceChangeData['SPY'], vixy = stockData.find(s => s.symbol === 'VIXY');
+      const xlf = priceChangeData['XLF'], xly = priceChangeData['XLY'], xle = priceChangeData['XLE'];
+      const xlp = priceChangeData['XLP'], xlu = priceChangeData['XLU'], tlt = priceChangeData['TLT'];
+      
+      let p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+      const spyMom3M = spyChange?.['3M'] || 0, spyMom1M = spyChange?.['1M'] || 0;
+
+      if (spyMom3M > 15) { p1 += 20; p2 += 15; }
+      else if (spyMom3M > 8) { p1 += 15; p2 += 20; }
+      else if (spyMom3M > 3) { p2 += 25; }
+      else if (spyMom3M > 0) { p2 += 15; p3 += 10; }
+      else if (spyMom3M > -5) { p3 += 20; p2 += 10; }
+      else if (spyMom3M > -12) { p3 += 15; p4 += 20; }
+      else { p4 += 30; }
+
+      const xlfMom = xlf?.['3M'] || 0, xlyMom = xly?.['3M'] || 0, xleMom = xle?.['3M'] || 0;
+      const xlpMom = xlp?.['3M'] || 0, xluMom = xlu?.['3M'] || 0, tltMom = tlt?.['3M'] || 0;
+
+      if (xlfMom > spyMom3M + 5 && xlyMom > spyMom3M + 3) p1 += 15;
+      if (xleMom > spyMom3M + 5 && xlpMom < spyMom3M) p2 += 15;
+      if (xleMom > spyMom3M + 5 && xlpMom > spyMom3M) p3 += 15;
+      if (tltMom > 5 && xluMom > spyMom3M + 3) p4 += 15;
+
+      if (vixy) {
+        const vixyChg = vixy.changesPercentage || 0;
+        if (vixyChg > 20) { p4 += 15; p3 += 10; }
+        else if (vixyChg > 10) p3 += 10;
+        else if (vixyChg < -10) { p1 += 10; p2 += 10; }
+      }
+
+      if (spyMom1M > spyMom3M / 3 && spyMom3M > 0) p1 += 10;
+      else if (spyMom1M < spyMom3M / 3 && spyMom3M > 0) p2 += 10;
+
+      const scores = [{ phase: 1, score: p1 }, { phase: 2, score: p2 }, { phase: 3, score: p3 }, { phase: 4, score: p4 }]
+        .sort((a, b) => b.score - a.score);
+      const total = p1 + p2 + p3 + p4 || 1;
+      return { phase: scores[0].phase, confidence: Math.min(Math.round((scores[0].score / total) * 100), 85) };
+    }
+
+    function detectCountryPhase(symbol) {
+      const priceChange = priceChangeData[symbol];
+      if (!priceChange) return { phase: 2, confidence: 30 };
+
+      const spyChange = priceChangeData['SPY'];
+      const globalMom = spyChange?.['3M'] || 0;
+      const mom3M = priceChange['3M'] || 0, mom1M = priceChange['1M'] || 0, ytd = priceChange.ytd || 0;
+      const relMom = mom3M - globalMom;
+
+      let p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+
+      if (mom3M > 15) p1 += 25;
+      else if (mom3M > 8) { p1 += 15; p2 += 15; }
+      else if (mom3M > 3) p2 += 25;
+      else if (mom3M > 0) { p2 += 15; p3 += 10; }
+      else if (mom3M > -5) p3 += 20;
+      else if (mom3M > -12) { p3 += 15; p4 += 15; }
+      else p4 += 30;
+
+      if (relMom > 10) p1 += 15;
+      else if (relMom > 5) { p1 += 10; p2 += 5; }
+      else if (relMom > -5) p2 += 10;
+      else if (relMom > -10) p3 += 10;
+      else { p3 += 10; p4 += 10; }
+
+      if (mom1M > mom3M / 3 && mom3M > 0) p1 += 10;
+      else if (mom1M < (mom3M / 3) * 0.5 && mom3M > 0) p2 += 10;
+      else if (mom1M > mom3M / 3 && mom3M < 0) p4 += 10;
+
+      if (ytd > 20) { p1 += 10; p2 += 5; }
+      else if (ytd > 10) p2 += 10;
+      else if (ytd > 0) { p2 += 5; p3 += 5; }
+      else if (ytd > -10) p3 += 10;
+      else p4 += 15;
+
+      const scores = [{ phase: 1, score: p1 }, { phase: 2, score: p2 }, { phase: 3, score: p3 }, { phase: 4, score: p4 }]
+        .sort((a, b) => b.score - a.score);
+      const total = p1 + p2 + p3 + p4 || 1;
+      return { phase: scores[0].phase, confidence: Math.min(Math.round((scores[0].score / total) * 100), 80), momentum: mom3M, relativeMomentum: relMom };
+    }
+
+    function detectAllPhases() {
+      const usPhase = detectUSPhase();
+      globalUSPhase = usPhase.phase;
+      globalUSConfidence = usPhase.confidence;
+
+      const phases = {};
+      Object.values(US_SECTORS).forEach(s => s.etfs.forEach(e => {
+        phases[e.symbol] = detectCountryPhase(e.symbol);
+      }));
+      Object.values(INTERNATIONAL).forEach(r => r.etfs.forEach(e => {
+        phases[e.symbol] = detectCountryPhase(e.symbol);
+      }));
+      return phases;
+    }
+
+    function getColor(symbol, quote) {
+      if (colorMode === 'phase') return PHASES[detectedPhases[symbol]?.phase || 2]?.color || '#37474F';
+      if (colorMode === 'daily') return getDailyColor(quote?.changesPercentage || 0);
+      if (colorMode === 'momentum') return getDailyColor((priceChangeData[symbol]?.['3M'] || 0) / 3);
+      return '#37474F';
+    }
+
+    function getDailyColor(v) {
+      for (const item of DAILY_COLORS) if (v < item.threshold) return item.color;
+      return DAILY_COLORS[DAILY_COLORS.length - 1].color;
+    }
+
+    function getTextColor(bg) {
+      const hex = bg.replace('#', '');
+      const r = parseInt(hex.substr(0, 2), 16), g = parseInt(hex.substr(2, 2), 16), b = parseInt(hex.substr(4, 2), 16);
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5 ? '#000000' : '#FFFFFF';
+    }
+
+    function getAllocation(etfInfo, phase) { return etfInfo.allocations?.[phase] || 3; }
+
+    function getSizeValue(etfInfo, quote) {
+      if (sizeBy === 'equal') return 1;
+      if (sizeBy === 'allocation') return getAllocation(etfInfo, globalUSPhase) || 3;
+      const mc = quote?.marketCap || 1000000;
+      const allCaps = stockData.map(s => s.marketCap || 1000000);
+      const logVal = Math.log10(mc), logMin = Math.log10(Math.min(...allCaps)), logMax = Math.log10(Math.max(...allCaps));
+      return 1 + ((logVal - logMin) / (logMax - logMin || 1)) * 3;
+    }
+
+    function getFlagUrl(code, size = 24) { return code ? `https://flagcdn.com/w${size}/${code}.png` : null; }
+
+    function buildHierarchy() {
+      const dataMap = {}; stockData.forEach(s => { dataMap[s.symbol] = s; });
+      const children = [];
+
+      for (const [sectionName, section] of Object.entries(US_SECTORS)) {
+        const etfs = section.etfs.map(e => {
+          const quote = dataMap[e.symbol]; if (!quote) return null;
+          return { name: e.symbol, fullName: e.name, value: getSizeValue(e, quote), data: quote,
+            phase: detectedPhases[e.symbol]?.phase || globalUSPhase, allocation: getAllocation(e, globalUSPhase),
+            section: sectionName, sectorColor: section.sectorColor, isUS: true, flag: null, etfInfo: e };
+        }).filter(e => e);
+        if (etfs.length > 0) {
+          etfs.sort((a, b) => b.allocation - a.allocation);
+          children.push({ name: sectionName, children: etfs, sectorColor: section.sectorColor, isUS: true });
+        }
+      }
+
+      for (const [sectionName, section] of Object.entries(INTERNATIONAL)) {
+        const etfs = section.etfs.map(e => {
+          const quote = dataMap[e.symbol]; if (!quote) return null;
+          const phaseData = detectedPhases[e.symbol] || { phase: 2, confidence: 30 };
+          return { name: e.symbol, fullName: e.name, country: e.country, value: getSizeValue(e, quote), data: quote,
+            phase: phaseData.phase, confidence: phaseData.confidence, momentum: phaseData.momentum,
+            relativeMomentum: phaseData.relativeMomentum, allocation: getAllocation(e, phaseData.phase),
+            section: sectionName, sectorColor: section.sectorColor, isUS: false, flag: e.flag, etfInfo: e };
+        }).filter(e => e);
+        if (etfs.length > 0) {
+          etfs.sort((a, b) => b.allocation - a.allocation);
+          const avgPhase = Math.round(etfs.reduce((s, e) => s + e.phase, 0) / etfs.length);
+          children.push({ name: sectionName, children: etfs, sectorColor: section.sectorColor, avgPhase, isUS: false });
+        }
+      }
+
+      children.sort((a, b) => {
+        if (a.isUS && !b.isUS) return -1;
+        if (!a.isUS && b.isUS) return 1;
+        return (a.avgPhase || 2) - (b.avgPhase || 2);
+      });
+
+      return { name: 'root', children };
+    }
+
+    function renderTreemap() {
+      const container = document.getElementById('treemap');
+      container.innerHTML = '';
+      const width = container.clientWidth, height = container.clientHeight;
+      const hierarchy = buildHierarchy();
+
+      const root = d3.hierarchy(hierarchy).sum(d => d.value).sort((a, b) => b.value - a.value);
+      d3.treemap().size([width, height]).paddingTop(24).paddingRight(3).paddingBottom(3).paddingLeft(3).paddingInner(3).round(true)(root);
+
+      const svg = d3.select('#treemap').append('svg').attr('width', width).attr('height', height);
+
+      (root.children || []).forEach(section => {
+        const sectionColor = section.data.sectorColor || '#2a2e39';
+        svg.append('rect').attr('x', section.x0).attr('y', section.y0).attr('width', section.x1 - section.x0)
+          .attr('height', section.y1 - section.y0).attr('fill', 'none').attr('stroke', sectionColor).attr('stroke-width', 2);
+        svg.append('rect').attr('x', section.x0).attr('y', section.y0).attr('width', section.x1 - section.x0)
+          .attr('height', 22).attr('fill', sectionColor);
+        
+        let labelText = section.data.name;
+        const availW = section.x1 - section.x0 - 60;
+        if (labelText.length > availW / 7) labelText = labelText.substring(0, Math.floor(availW / 7)) + '...';
+        svg.append('text').attr('x', section.x0 + 6).attr('y', section.y0 + 15).attr('font-size', '11px')
+          .attr('font-weight', '700').attr('fill', '#FFFFFF').text(labelText);
+
+        if (!section.data.isUS && section.data.avgPhase && section.x1 - section.x0 > 100) {
+          const phaseInfo = PHASES[section.data.avgPhase];
+          svg.append('text').attr('x', section.x1 - 6).attr('y', section.y0 + 15).attr('font-size', '10px')
+            .attr('font-weight', '600').attr('fill', phaseInfo.color).attr('text-anchor', 'end')
+            .text(phaseInfo.emoji + ' ' + phaseInfo.name);
+        }
+      });
+
+      const cells = svg.selectAll('.cell').data(root.leaves()).enter().append('g').attr('class', 'cell')
+        .attr('transform', d => `translate(${d.x0},${d.y0})`);
+
+      cells.append('rect').attr('width', d => Math.max(0, d.x1 - d.x0)).attr('height', d => Math.max(0, d.y1 - d.y0))
+        .attr('fill', d => getColor(d.data.name, d.data.data)).attr('rx', 2);
+
+      cells.each(function(d) {
+        const cw = d.x1 - d.x0, ch = d.y1 - d.y0, cell = d3.select(this);
+        const bgColor = getColor(d.data.name, d.data.data), textColor = getTextColor(bgColor);
+        const hasFlag = d.data.flag && ch > 50 && cw > 40;
+        if (cw < 30 || ch < 24) return;
+
+        const tickerSize = Math.min(Math.max(8, Math.floor(cw / 5)), Math.max(8, Math.floor(ch / 3.5)), 13);
+
+        if (hasFlag) {
+          const flagW = Math.min(Math.max(18, cw * 0.3), 32), flagH = flagW * 0.67;
+          cell.append('image').attr('href', getFlagUrl(d.data.flag, 40)).attr('x', (cw - flagW) / 2)
+            .attr('y', ch * 0.15).attr('width', flagW).attr('height', flagH);
+        }
+
+        const tickerY = hasFlag ? ch * 0.55 : (ch > 45 ? ch * 0.4 : ch / 2);
+        cell.append('text').attr('x', cw / 2).attr('y', tickerY).attr('text-anchor', 'middle')
+          .attr('dominant-baseline', 'middle').attr('font-size', `${tickerSize}px`).attr('font-weight', '700')
+          .attr('fill', textColor).text(d.data.name);
+
+        if (ch > 55 && cw > 40) {
+          const quote = d.data.data;
+          const displayText = colorMode === 'phase' ? d.data.allocation + '%'
+            : (quote?.changesPercentage >= 0 ? '+' : '') + (quote?.changesPercentage || 0).toFixed(2) + '%';
+          cell.append('text').attr('x', cw / 2).attr('y', hasFlag ? ch * 0.78 : ch * 0.72)
+            .attr('text-anchor', 'middle').attr('dominant-baseline', 'middle')
+            .attr('font-size', `${Math.min(tickerSize - 1, 10)}px`).attr('font-weight', '600')
+            .attr('fill', textColor).text(displayText);
+        }
+      });
+
+      cells.on('mouseenter', showTooltip).on('mousemove', moveTooltip).on('mouseleave', hideTooltip);
+    }
+
+    function findEtfInfo(symbol) {
+      for (const s of Object.values(US_SECTORS)) { const e = s.etfs.find(x => x.symbol === symbol); if (e) return e; }
+      for (const r of Object.values(INTERNATIONAL)) { const e = r.etfs.find(x => x.symbol === symbol); if (e) return e; }
+      return { allocations: { 1: 3, 2: 3, 3: 3, 4: 3 } };
+    }
+
+    function showTooltip(event, d) {
+      const tooltip = document.getElementById('tooltip');
+      const quote = d.data.data, symbol = d.data.name;
+      const phaseData = detectedPhases[symbol] || { phase: 2, confidence: 50 };
+      const phaseInfo = PHASES[phaseData.phase];
+      const priceChange = priceChangeData[symbol] || {};
+      const flagImg = d.data.flag ? `<img src="${getFlagUrl(d.data.flag, 24)}" style="width:20px;height:14px;vertical-align:middle;margin-right:6px;border-radius:2px;">` : '';
+      const daily = quote?.changesPercentage || 0, weekly = priceChange['5D'] || 0, monthly = priceChange['1M'] || 0;
+      const quarterly = priceChange['3M'] || 0, ytd = priceChange.ytd || 0;
+      const formatPerf = v => `<span style="color:${v >= 0 ? '#00C853' : '#EF5350'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}%</span>`;
+      const etfInfo = findEtfInfo(symbol);
+      const allocByPhase = d.data.isUS ? `<div class="tooltip-allocation"><div class="tooltip-allocation-label">Allocation by Phase:</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px;">
+          <div style="text-align:center;padding:3px;background:${PHASES[1].bgColor};border-radius:3px;font-size:0.7rem;">🟢 ${getAllocation(etfInfo, 1)}%</div>
+          <div style="text-align:center;padding:3px;background:${PHASES[2].bgColor};border-radius:3px;font-size:0.7rem;">🟡 ${getAllocation(etfInfo, 2)}%</div>
+          <div style="text-align:center;padding:3px;background:${PHASES[3].bgColor};border-radius:3px;font-size:0.7rem;">🔴 ${getAllocation(etfInfo, 3)}%</div>
+          <div style="text-align:center;padding:3px;background:${PHASES[4].bgColor};border-radius:3px;font-size:0.7rem;">🔵 ${getAllocation(etfInfo, 4)}%</div>
+        </div></div>` : '';
+      const relMomText = phaseData.relativeMomentum !== undefined ? `<div class="tooltip-row"><span class="tooltip-label">vs Global</span>
+        <span class="tooltip-value" style="color:${phaseData.relativeMomentum >= 0 ? '#00C853' : '#EF5350'}">
+        ${phaseData.relativeMomentum >= 0 ? '+' : ''}${phaseData.relativeMomentum?.toFixed(1) || 0}%</span></div>` : '';
+
+      tooltip.innerHTML = `<div class="tooltip-header"><span class="tooltip-ticker">${flagImg}${symbol}</span>
+        <span class="tooltip-change" style="color:${daily >= 0 ? '#00C853' : '#EF5350'}">${daily >= 0 ? '+' : ''}${daily.toFixed(2)}%</span></div>
+        <div class="tooltip-phase" style="background:${phaseInfo.color};color:white;">${phaseInfo.emoji} ${phaseInfo.name} (${phaseData.confidence}%)</div>
+        <div class="tooltip-name">${d.data.fullName || quote?.name || ''}</div>
+        ${d.data.country ? `<div style="font-size:0.75rem;color:#787b86;margin-bottom:6px;">${d.data.country}</div>` : ''}
+        <div class="tooltip-row"><span class="tooltip-label">Price</span><span class="tooltip-value">$${(quote?.price || 0).toFixed(2)}</span></div>
+        <div class="tooltip-row"><span class="tooltip-label">Current Allocation</span><span class="tooltip-value" style="font-weight:700;color:${phaseInfo.color}">${d.data.allocation}%</span></div>
+        ${relMomText}
+        <div class="tooltip-perf-grid">
+          <div class="tooltip-perf-item"><div class="tooltip-perf-label">1D</div><div class="tooltip-perf-value">${formatPerf(daily)}</div></div>
+          <div class="tooltip-perf-item"><div class="tooltip-perf-label">1W</div><div class="tooltip-perf-value">${formatPerf(weekly)}</div></div>
+          <div class="tooltip-perf-item"><div class="tooltip-perf-label">1M</div><div class="tooltip-perf-value">${formatPerf(monthly)}</div></div>
+          <div class="tooltip-perf-item"><div class="tooltip-perf-label">3M</div><div class="tooltip-perf-value">${formatPerf(quarterly)}</div></div>
+          <div class="tooltip-perf-item"><div class="tooltip-perf-label">YTD</div><div class="tooltip-perf-value">${formatPerf(ytd)}</div></div>
+        </div>
+        ${allocByPhase}`;
+      tooltip.classList.remove('hidden');
+      moveTooltip(event);
+    }
+
+    function moveTooltip(event) {
+      const tooltip = document.getElementById('tooltip'), padding = 15;
+      let x = event.clientX + padding, y = event.clientY + padding;
+      const rect = tooltip.getBoundingClientRect();
+      if (x + rect.width > window.innerWidth) x = event.clientX - rect.width - padding;
+      if (y + rect.height > window.innerHeight) y = event.clientY - rect.height - padding;
+      tooltip.style.left = `${x}px`;
+      tooltip.style.top = `${y}px`;
+    }
+
+    function hideTooltip() { document.getElementById('tooltip').classList.add('hidden'); }
+
+    function updatePhaseSummary() {
+      const phaseInfo = PHASES[globalUSPhase];
+      document.getElementById('usPhaseLabel').textContent = phaseInfo.emoji + ' ' + phaseInfo.name;
+      document.getElementById('usPhaseLabel').style.color = phaseInfo.color;
+      document.getElementById('usPhaseConfidence').textContent = globalUSConfidence + '% confidence';
+
+      const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+      Object.values(detectedPhases).forEach(p => { if (p?.phase) counts[p.phase]++; });
+      
+      for (let i = 1; i <= 4; i++) {
+        document.getElementById(`phase${i}Count`).textContent = counts[i] + ' ETFs';
+        const box = document.getElementById(`phase${i}Box`);
+        if (i === globalUSPhase) { box.classList.add('active'); box.style.background = PHASES[i].bgColor; }
+        else { box.classList.remove('active'); box.style.background = '#2a2e39'; }
+      }
+    }
+
+    async function refreshData() {
+      document.getElementById('loading').classList.remove('hidden');
+      document.getElementById('status').textContent = 'Detecting phases...';
+      try {
+        stockData = await fetchStockData();
+        priceChangeData = await fetchPriceChangeData();
+        detectedPhases = detectAllPhases();
+        updatePhaseSummary();
+        renderTreemap();
+        document.getElementById('status').textContent = `Updated: ${new Date().toLocaleTimeString()} | ${stockData.length} ETFs`;
+      } catch (e) { document.getElementById('status').textContent = 'Error loading data'; console.error(e); }
+      document.getElementById('loading').classList.add('hidden');
+    }
+
+    document.getElementById('colorMode').addEventListener('change', e => { colorMode = e.target.value; renderTreemap(); });
+    document.getElementById('sizeBy').addEventListener('change', e => { sizeBy = e.target.value; renderTreemap(); });
+    let resizeTimeout;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimeout); resizeTimeout = setTimeout(renderTreemap, 250); });
+
+    refreshData();
+    setInterval(refreshData, 5 * 60 * 1000);
+  </script>
+</body>
+</html>
